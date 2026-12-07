@@ -8,15 +8,23 @@ on:
 permissions:
   contents: write
 
-defaults:
-  run:
-    working-directory: RadarAI
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Unpack project archive
+        id: unpack
+        run: |
+          ZIP=$(ls *.zip | head -1)
+          echo "Архив: $ZIP"
+          mkdir -p _project
+          unzip -q -o "$ZIP" -d _project
+          DIR=$(dirname "$(find _project -name settings.gradle.kts | head -1)")
+          echo "Проект: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          ls -la "$DIR" "$DIR/app"
 
       - uses: actions/setup-java@v4
         with:
@@ -26,22 +34,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-          build-root-directory: RadarAI
+          build-root-directory: ${{ steps.unpack.outputs.dir }}
 
       - name: Build release APK
+        working-directory: ${{ steps.unpack.outputs.dir }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Read version
         id: ver
+        working-directory: ${{ steps.unpack.outputs.dir }}
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/release/app-release.apk "RadarAI-$V.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/RadarAI-$V.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: RadarAI-apk
-          path: RadarAI/RadarAI-${{ steps.ver.outputs.version }}.apk
+          path: RadarAI-${{ steps.ver.outputs.version }}.apk
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
@@ -49,5 +59,5 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Radar AI ${{ steps.ver.outputs.version }}
           body: Автоматическая сборка версии ${{ steps.ver.outputs.version }}.
-          files: RadarAI/RadarAI-${{ steps.ver.outputs.version }}.apk
+          files: RadarAI-${{ steps.ver.outputs.version }}.apk
           make_latest: true
